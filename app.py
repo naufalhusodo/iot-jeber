@@ -228,7 +228,11 @@ def open_locker():
     # Check if user exists and is whitelisted
     user = Pengguna.query.get(user_id)
     if not user:
-        return jsonify({"message": "User not found"}), 404
+        # Auto-register user jika belum ada (dengan status WHITELIST)
+        user = Pengguna(id_telegram=user_id, nama_telegram=username, status='WHITELIST')
+        db.session.add(user)
+        db.session.commit()
+        catat_log(user_id, f"🆕 Auto-registered: {username}", id_mesin)
     
     if user.status == 'BLOKIR':
         status_perangkat['buzzer'] = 'MENYALA'
