@@ -175,6 +175,94 @@ def catat_log(id_tele, nama, mesin):
     db.session.add(log)
     db.session.commit()
 
+# --- API UNTUK REGISTRASI USER (DARI BOT TELEGRAM) ---
+@app.route('/register', methods=['POST'])
+def register_user():
+    """Endpoint untuk registrasi user baru dari Telegram bot"""
+    # Validate API key
+    api_key = request.headers.get('X-API-KEY')
+    if api_key and api_key != 'MY_SECRET_API_KEY':
+        return jsonify({"message": "Unauthorized"}), 401
+    
+    data = request.get_json() or {}
+    user_id = data.get('user_id')
+    username = data.get('username')
+    
+    if not user_id or not username:
+        return jsonify({"message": "Missing user_id or username"}), 400
+    
+    # Cek apakah user sudah terdaftar
+    existing_user = Pengguna.query.get(user_id)
+    if existing_user:
+        return jsonify({"message": "User already registered"}), 409
+    
+    # Buat user baru dengan status WHITELIST
+    new_user = Pengguna(id_telegram=user_id, nama_telegram=username, status='WHITELIST')
+    db.session.add(new_user)
+    db.session.commit()
+    
+    # Catat log registrasi
+    catat_log(user_id, f"🆕 {username}", "Loker-Utama")
+    
+    return jsonify({"message": "User registered successfully"}), 201
+
+# --- API UNTUK BOT TELEGRAM ---
+# Endpoint: /open (buka loker dari bot)
+@app.route('/open', methods=['POST'])
+def open_locker():
+    # Validate API key
+    api_key = request.headers.get('X-API-KEY')
+    if api_key and api_key != 'MY_SECRET_API_KEY':
+        return jsonify({"message": "Unauthorized"}), 401
+    
+    data = request.get_json() or {}
+    user_id = data.get('user_id')
+    username = data.get('username', 'Unknown')
+    id_mesin = data.get('id_mesin', 'Loker-Utama')
+    
+    # Mark Pico as ONLINE
+    status_perangkat['last_update_time'] = datetime.now()
+    status_perangkat['is_online'] = True
+    status_perangkat['last_seen'] = datetime.now().strftime('%H:%M:%S')
+    
+    # Check if user exists and is whitelisted
+    user = Pengguna.query.get(user_id)
+    if not user:
+        return jsonify({"message": "User not found"}), 404
+    
+    if user.status == 'BLOKIR':
+        status_perangkat['buzzer'] = 'MENYALA'
+        return jsonify({"message": "User is blocked"}), 403
+    
+    # Log the action
+    catat_log(user_id, username, id_mesin)
+    
+    # Trigger unlock
+    status_perangkat['solenoid'] = 'TERBUKA'
+    
+    return jsonify({"message": "Locker opened successfully"}), 200
+
+# Endpoint: /close (tutup loker dari bot)
+@app.route('/close', methods=['POST'])
+def close_locker():
+    # Validate API key
+    api_key = request.headers.get('X-API-KEY')
+    if api_key and api_key != 'MY_SECRET_API_KEY':
+        return jsonify({"message": "Unauthorized"}), 401
+    
+    data = request.get_json() or {}
+    id_mesin = data.get('id_mesin', 'Loker-Utama')
+    
+    # Mark Pico as ONLINE
+    status_perangkat['last_update_time'] = datetime.now()
+    status_perangkat['is_online'] = True
+    status_perangkat['last_seen'] = datetime.now().strftime('%H:%M:%S')
+    
+    # Trigger lock
+    status_perangkat['solenoid'] = 'TERKUNCI'
+    
+    return jsonify({"message": "Locker closed successfully"}), 200
+
 # --- JALANKAN SERVER ---
 if __name__ == '__main__':
     with app.app_context():
