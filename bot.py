@@ -3,8 +3,8 @@ import time
 from typing import Any, Dict, Optional, Tuple
 
 import httpx
-from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
-from telegram.ext import Application, CommandHandler, CallbackQueryHandler, ContextTypes
+from telegram import InlineKeyboardButton, InlineKeyboardMarkup, KeyboardButton, ReplyKeyboardMarkup, Update
+from telegram.ext import Application, CommandHandler, CallbackQueryHandler, MessageHandler, filters, ContextTypes
 
 # ===================== CONFIG =====================
 TOKEN = "8362801448:AAHX1nIrYOeT5Z8bnAMsTd6R7A_37XJOi6o"
@@ -41,6 +41,25 @@ def build_keyboard() -> InlineKeyboardMarkup:
         ]
     ]
     return InlineKeyboardMarkup(keyboard)
+
+
+def build_reply_keyboard() -> ReplyKeyboardMarkup:
+    """Keyboard standar yang replace keyboard Android"""
+    keyboard = [
+        [
+            KeyboardButton("/open"),
+            KeyboardButton("/close"),
+        ],
+        [
+            KeyboardButton("/register"),
+            KeyboardButton("/help"),
+        ],
+        [
+            KeyboardButton("/myid"),
+            KeyboardButton("/start"),
+        ]
+    ]
+    return ReplyKeyboardMarkup(keyboard, resize_keyboard=True, one_time_keyboard=False)
 
 
 def _display_name(update: Update) -> str:
@@ -97,7 +116,11 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "Gunakan tombol di bawah untuk kontrol loker.\n"
         "Akses akan diputuskan oleh server (whitelist di database web)."
     )
-    await update.message.reply_text(text, reply_markup=build_keyboard())
+    # Kirim keyboard standar
+    await update.message.reply_text(
+        f"{text}",
+        reply_markup=build_reply_keyboard()
+    )
 
 
 async def myid(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -105,6 +128,7 @@ async def myid(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text(
         f"Telegram ID kamu: `{u.id}`\nUsername: `{u.username or '-'}`",
         parse_mode="Markdown",
+        reply_markup=build_reply_keyboard()
     )
 
 
@@ -116,7 +140,8 @@ async def help_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "/close - tutup loker langsung (cepat)\n"
         "/myid - lihat telegram ID kamu (untuk dimasukkan ke whitelist web)\n"
         "/register - daftar akun baru ke database\n"
-        "/help - bantuan"
+        "/help - bantuan",
+        reply_markup=build_reply_keyboard()
     )
 
 
@@ -151,7 +176,7 @@ async def register_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
         detail = msg
 
     text = f"{response}{detail}"
-    await update.message.reply_text(text, reply_markup=build_keyboard())
+    await update.message.reply_text(text, reply_markup=build_reply_keyboard())
 
 
 async def perform_action(update: Update, action: str):
@@ -167,8 +192,7 @@ async def perform_action(update: Update, action: str):
 
     # Tampilkan status processing
     msg = await update.message.reply_text(
-        f"⏳ Memproses: {('BUKA' if action == 'open' else 'TUTUP')} ...",
-        reply_markup=build_keyboard(),
+        f"⏳ Memproses: {('BUKA' if action == 'open' else 'TUTUP')} ..."
     )
 
     # Payload
@@ -204,7 +228,7 @@ async def perform_action(update: Update, action: str):
         f"Response: {response_msg}"
     )
 
-    await msg.edit_text(result_text, reply_markup=build_keyboard())
+    await msg.edit_text(result_text)
 
 
 async def open_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -249,10 +273,9 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     url = API_OPEN if action == "open" else API_CLOSE
 
-    # Tampilkan status processing (keyboard tetap ada)
+    # Tampilkan status processing
     await query.edit_message_text(
-        text=f"⏳ Memproses: {('BUKA' if action == 'open' else 'TUTUP')} ...",
-        reply_markup=build_keyboard(),
+        text=f"⏳ Memproses: {('BUKA' if action == 'open' else 'TUTUP')} ..."
     )
 
     status_code, msg = await call_flask(url, payload, API_KEY)
@@ -276,8 +299,15 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
             f"Aksi: {action}\n"
             f"HTTP: {status_code}\n"
             f"Response: {msg}"
-        ),
-        reply_markup=build_keyboard(),
+        )
+    )
+
+
+async def echo_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Handler untuk semua message - otomatis show keyboard"""
+    await update.message.reply_text(
+        "📱 Gunakan tombol di bawah untuk kontrol loker atau ketik /help untuk bantuan:",
+        reply_markup=build_reply_keyboard()
     )
 
 
@@ -295,6 +325,8 @@ def main():
     app.add_handler(CommandHandler("register", register_cmd))
     app.add_handler(CommandHandler("help", help_cmd))
     app.add_handler(CallbackQueryHandler(button_handler))
+    # Handler untuk semua message - show keyboard (prioritas rendah, setelah command handler)
+    app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, echo_handler))
 
     logging.info("Bot running...")
     app.run_polling()
